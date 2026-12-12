@@ -71,6 +71,8 @@ def create_landmarker(model):
     landmarker = ( mp.tasks.vision.HandLandmarker.create_from_options(options))
     return landmarker
 
-  
 
-             
+def camera_help(index):
+    return (f"Cannot read camera {index}. Close other camera apps and try --camera 1.\n")
+
+
