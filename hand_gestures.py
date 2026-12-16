@@ -97,3 +97,63 @@ def is_ok_sign(world, image_points=None):
     return bool(loop_area > 0.06 and
                 np.linalg.norm(image[4] - image[8]) / image_scale < 0.25 and
                 ok_shape(image))
+
+
+def classify_gesture(points, image_points=None):
+    p = np.asarray(points, dtype=float)
+    if p.shape != (21, 3) or not np.isfinite(p).all():
+        return None
+    scale = np.linalg.norm(p[0] - p[9])
+    if scale < 1e-6:
+        return None
+    extended, folded = [], []
+    for mcp, pip, dip, tip in ((5, 6, 7, 8), (9, 10, 11, 12),
+                               (13, 14, 15, 16), (17, 18, 19, 20)):
+        bend = angle(p[mcp], p[pip], p[tip])
+        reach = np.linalg.norm(p[tip] - p[0]) / max(
+            np.linalg.norm(p[pip] - p[0]), 1e-6)
+        extended.append(bend > 155 and reach > 1.12)
+        folded.append(bend < 120 and reach < 1.10)
+
+    thumb_straight = angle(p[2], p[3], p[4]) > 150
+    thumb_spread = np.linalg.norm(p[4] - p[5]) / scale > 0.55
+    thumb_tucked = np.linalg.norm(p[4] - p[9]) / scale < 0.85
+    if is_ok_sign(p, image_points):
+        return "OK sign"
+    if all(extended) and thumb_straight and thumb_spread:
+        return "Open palm"
+    if image_points is not None and visible_open_palm(image_points):
+        return "Open palm"
+    thumb_out = thumb_straight and np.linalg.norm(p[4] - p[5]) / scale > 0.5
+    if all(folded) and thumb_tucked and not thumb_out:
+        return "Closed fist"
+    separation = np.linalg.norm(p[8] - p[12]) / scale
+    if extended[0] and extended[1] and folded[2] and folded[3] and separation > 0.35:
+        return "Peace sign"
+    if image_points is not None and front_facing_peace(image_points):
+        return "Peace sign"
+    return None
+
+
+
+@dataclass
+class GestureLatch:
+    label: str | None = None
+    candidate: str | None = None
+    candidate_since: float = 0.0
+    last_supported: float = 0.0
+    confirm_seconds: float = 0.16
+    release_seconds: float = 0.35
+
+    def update(self, candidate, now):
+        if candidate != self.candidate:
+            self.candidate = candidate
+            self.candidate_since = now
+        if candidate is not None and candidate == self.label:
+            self.last_supported = now
+        if candidate is not None and now - self.candidate_since >= self.confirm_seconds:
+            self.label = candidate
+            self.last_supported = now
+        if now - self.last_supported > self.release_seconds:
+            self.label = None
+        return self.label
